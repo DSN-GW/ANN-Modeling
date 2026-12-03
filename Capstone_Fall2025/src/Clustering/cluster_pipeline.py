@@ -35,6 +35,12 @@ from nltk.stem import WordNetLemmatizer
 from cluster_preprocessing import fetch_final_features
 warnings.filterwarnings("ignore")
 
+versions = {
+    "V1" : "OLD ASD Clustering + TD Imputation",
+    "V2" : "OLD ASD + ALL TD Clustering",
+    "V3" : "OLD ASD + NEW ASD Clustering + TD Imputation",
+    "V4" : "ALL DATA Clustering",
+}
 
 # -----------------------------
 # CONFIGS
@@ -42,7 +48,7 @@ warnings.filterwarnings("ignore")
 current_dir = Path(__file__).parent
 project_root = current_dir.parent.parent
 results_root = project_root / "Results" / "Clustering"
-version = "V4"  # Change this every run so that the results folder does not get overwritten
+version = "V1"  # Change this every run so that the results folder does not get overwritten
 _dir = results_root / version
 if _dir.exists():
     shutil.rmtree(_dir)
@@ -50,10 +56,10 @@ _dir.mkdir(parents=True, exist_ok=True)
 plots_dir = results_root/ version / "plots"
 os.makedirs(plots_dir, exist_ok=True)
 data_dir = project_root / "data"
-data_path = data_dir / "Data_Clustering" / "ASD_LLM data_aggregate.csv"  # Change here if new file needs to be tested
+data_path = data_dir / "Data_Clustering" / "LLM data_aggregate_all participants.csv"  # Change here if new file needs to be tested
 
-TARGET_COL = "status"
-ASD_ONLY = True  # Make this false if you want to cluster with TD as well. This will do clustering with all if set to false
+TARGET_COL = "td_or_asd"
+ASD_ONLY = False  # Make this false if you want to cluster with TD as well. This will do clustering with all if set to false
 
 # ---Consensus Cluster Variables
 KMIN = 2
@@ -67,7 +73,26 @@ CORR_THRESH = 0.7
 USE_NLP = False
 PLOT_PATH = plots_dir
 
-corr, thresh, high_corr_features, vif_df_final, FEATURES,DF = fetch_final_features(data=pd.read_csv(data_path),
+data=pd.read_csv(data_path)
+
+if version == "V1" or version == "V5":
+    data = data[data["status"]==1]
+elif version == "V2" or version == "V6":
+    data = data[data["status"]!=1]
+elif version == "V3" or version == "V7":
+    data = data[data["status"].isin([1,2])]
+else:
+    data = data
+
+if version in ["V1","V2","V3","V4"]:
+    USE_NLP = False
+else:
+    USE_NLP = True
+
+data.drop(columns=["Unnamed: 0", "status"], inplace=True)
+print(data.head(10))
+
+corr, thresh, high_corr_features, vif_df_final, FEATURES,DF = fetch_final_features(data=data,
                                     text_col=TEXT_COLUMN,thresh=CORR_THRESH,plot_path=plots_dir,Use_nlp=USE_NLP)
 
 info_data ={
@@ -138,88 +163,88 @@ def _nltk_setup():
 _nltk_setup()
 
 
-# ================================================================
-# 0. NLP feature extractor
-# ================================================================
-class NLPFeatureExtractor:
-    def __init__(self):
-        self.stop_words = set(stopwords.words("english"))
-        self.lemmatizer = WordNetLemmatizer()
-
-        self.positive_words = {
-            "like", "likes", "love", "loves", "enjoy", "enjoys", "good", "great",
-            "awesome", "amazing", "wonderful", "fantastic", "excellent", "perfect",
-            "happy", "fun", "cool", "nice", "best", "favorite", "prefer", "prefers"
-        }
-        self.negative_words = {
-            "dislike", "dislikes", "hate", "hates", "bad", "terrible", "awful",
-            "horrible", "worst", "not", "never", "no", "dont", "don't", "doesnt",
-            "doesn't", "cannot", "can't", "wont", "won't"
-        }
-
-    def get_empty_nlp_features(self):
-        return {
-            "word_count": 0,
-            "sentence_count": 0,
-            "char_count": 0,
-            "avg_word_length": 0,
-            "avg_sentence_length": 0,
-            "shortness_score": 1,
-            "lexical_diversity": 0,
-            "sentiment_polarity": 0,
-            "sentiment_subjectivity": 0,
-            "positive_word_count": 0,
-            "negative_word_count": 0,
-            "positive_word_ratio": 0,
-            "negative_word_ratio": 0,
-            "flesch_reading_ease": 0,
-            "flesch_kincaid_grade": 0,
-        }
-
-    def extract_nlp_features(self, text):
-        if pd.isna(text) or str(text).strip() == "":
-            return self.get_empty_nlp_features()
-
-        try:
-            text = str(text).lower()
-            words = word_tokenize(text)
-            sentences = sent_tokenize(text)
-
-            feats = {}
-            feats["word_count"] = len(words)
-            feats["sentence_count"] = len(sentences)
-            feats["char_count"] = len(text)
-            feats["avg_word_length"] = np.mean([len(w) for w in words]) if words else 0
-            feats["avg_sentence_length"] = (len(words) / len(sentences)) if sentences else 0
-
-            # FSR-style shortness proxy
-            feats["shortness_score"] = 1 / (1 + feats["word_count"])
-
-            unique_words = set(words)
-            feats["lexical_diversity"] = (len(unique_words) / len(words)) if words else 0
-
-            blob = TextBlob(text)
-            feats["sentiment_polarity"] = blob.sentiment.polarity
-            feats["sentiment_subjectivity"] = blob.sentiment.subjectivity
-
-            pos_ct = sum(w in self.positive_words for w in words)
-            neg_ct = sum(w in self.negative_words for w in words)
-            feats["positive_word_count"] = pos_ct
-            feats["negative_word_count"] = neg_ct
-            feats["positive_word_ratio"] = pos_ct / len(words) if words else 0
-            feats["negative_word_ratio"] = neg_ct / len(words) if words else 0
-
-            try:
-                feats["flesch_reading_ease"] = textstat.flesch_reading_ease(text)
-                feats["flesch_kincaid_grade"] = textstat.flesch_kincaid_grade(text)
-            except Exception:
-                feats["flesch_reading_ease"] = 0
-                feats["flesch_kincaid_grade"] = 0
-
-            return feats
-        except Exception:
-            return self.get_empty_nlp_features()
-
+# # ================================================================
+# # 0. NLP feature extractor
+# # ================================================================
+# class NLPFeatureExtractor:
+#     def __init__(self):
+#         self.stop_words = set(stopwords.words("english"))
+#         self.lemmatizer = WordNetLemmatizer()
+#
+#         self.positive_words = {
+#             "like", "likes", "love", "loves", "enjoy", "enjoys", "good", "great",
+#             "awesome", "amazing", "wonderful", "fantastic", "excellent", "perfect",
+#             "happy", "fun", "cool", "nice", "best", "favorite", "prefer", "prefers"
+#         }
+#         self.negative_words = {
+#             "dislike", "dislikes", "hate", "hates", "bad", "terrible", "awful",
+#             "horrible", "worst", "not", "never", "no", "dont", "don't", "doesnt",
+#             "doesn't", "cannot", "can't", "wont", "won't"
+#         }
+#
+#     def get_empty_nlp_features(self):
+#         return {
+#             "word_count": 0,
+#             "sentence_count": 0,
+#             "char_count": 0,
+#             "avg_word_length": 0,
+#             "avg_sentence_length": 0,
+#             "shortness_score": 1,
+#             "lexical_diversity": 0,
+#             "sentiment_polarity": 0,
+#             "sentiment_subjectivity": 0,
+#             "positive_word_count": 0,
+#             "negative_word_count": 0,
+#             "positive_word_ratio": 0,
+#             "negative_word_ratio": 0,
+#             "flesch_reading_ease": 0,
+#             "flesch_kincaid_grade": 0,
+#         }
+#
+#     def extract_nlp_features(self, text):
+#         if pd.isna(text) or str(text).strip() == "":
+#             return self.get_empty_nlp_features()
+#
+#         try:
+#             text = str(text).lower()
+#             words = word_tokenize(text)
+#             sentences = sent_tokenize(text)
+#
+#             feats = {}
+#             feats["word_count"] = len(words)
+#             feats["sentence_count"] = len(sentences)
+#             feats["char_count"] = len(text)
+#             feats["avg_word_length"] = np.mean([len(w) for w in words]) if words else 0
+#             feats["avg_sentence_length"] = (len(words) / len(sentences)) if sentences else 0
+#
+#             # FSR-style shortness proxy
+#             feats["shortness_score"] = 1 / (1 + feats["word_count"])
+#
+#             unique_words = set(words)
+#             feats["lexical_diversity"] = (len(unique_words) / len(words)) if words else 0
+#
+#             blob = TextBlob(text)
+#             feats["sentiment_polarity"] = blob.sentiment.polarity
+#             feats["sentiment_subjectivity"] = blob.sentiment.subjectivity
+#
+#             pos_ct = sum(w in self.positive_words for w in words)
+#             neg_ct = sum(w in self.negative_words for w in words)
+#             feats["positive_word_count"] = pos_ct
+#             feats["negative_word_count"] = neg_ct
+#             feats["positive_word_ratio"] = pos_ct / len(words) if words else 0
+#             feats["negative_word_ratio"] = neg_ct / len(words) if words else 0
+#
+#             try:
+#                 feats["flesch_reading_ease"] = textstat.flesch_reading_ease(text)
+#                 feats["flesch_kincaid_grade"] = textstat.flesch_kincaid_grade(text)
+#             except Exception:
+#                 feats["flesch_reading_ease"] = 0
+#                 feats["flesch_kincaid_grade"] = 0
+#
+#             return feats
+#         except Exception:
+#             return self.get_empty_nlp_features()
+#
 
 # ================================================================
 # 1. EMBEDDING

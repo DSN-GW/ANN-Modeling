@@ -34,7 +34,7 @@ def _nltk_setup():
 
 _nltk_setup()
 
-TARGET_COL = "status" # td_or_asd for normal experiment. status for old - new asd experiment
+TARGET_COL = "td_or_asd" # td_or_asd for normal experiment. status for old - new asd experiment
 # ================================================================
 # 0. NLP feature extractor - From data_preprocessor
 # ================================================================
@@ -167,10 +167,13 @@ def fetch_final_features(data,text_col,thresh,plot_path,Use_nlp=True):
         nlp_df = pd.DataFrame(nlp_features)
         df = pd.concat([df.reset_index(drop=True), nlp_df.reset_index(drop=True)], axis=1)
 
-    df.drop(columns=['free_response_ASDprof_norm', 'free_response_ASDprof_unif'], inplace=True)
+    df.drop(columns=['free_response_ASDprof_norm', 'free_response_ASDprof_unif', 'free_response_TDprof_norm'], inplace=True)
     df.dropna(inplace=True)
 
-    exclude_cols = ["sub",TARGET_COL, "td_or_asd"]
+    # if TARGET_COL == 'status':
+    #     exclude_cols = ["sub",TARGET_COL, "td_or_asd"]
+    # else:
+    exclude_cols = ["sub", TARGET_COL]
     df_ = df[exclude_cols]
     num_cols = [c for c in df.columns if c not in exclude_cols and df[c].dtype != 'object']
     df_num = df[num_cols]

@@ -1,0 +1,11 @@
+pandas
+numpy
+scikit-learn
+xgboost
+joblib
+matplotlib
+shap
+lime
+nltk
+textblob
+textstat
